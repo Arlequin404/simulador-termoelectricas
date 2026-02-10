@@ -1,0 +1,499 @@
+<!DOCTYPE html>
+<html lang="es">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Resultados - Simulador Ecuador</title>
+  <meta name="description" content="Resultados de la simulación de despacho óptimo de centrales eléctricas">
+  <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+</head>
+
+<body>
+  <div class="container">
+    <!-- Header -->
+    <header class="header">
+      <div class="header-content">
+        <h1>📊 Resultados: Simulación 24 Horas</h1>
+        <div class="sub">
+          {% if outages and outages|length > 0 %}
+          <span class="badge danger">⚠️ Contingencia activa</span>
+          {% for o in outages %}
+          <span class="badge thermal">{{ o }}</span>
+          {% endfor %}
+          <span class="badge">Inicio: {{ "%02d"|format(start) }}:00</span>
+          <span class="badge">Duración: {{ dur }}h</span>
+          {% else %}
+          <span class="badge success">✅ Sin contingencia</span>
+          {% endif %}
+        </div>
+      </div>
+      <a href="/" class="btn btn-secondary">← Nueva simulación</a>
+    </header>
+
+    <!-- KPI Summary Cards -->
+    <div class="kpi-grid">
+      <div class="kpi-card electric">
+        <div class="kpi-icon">⚡</div>
+        <div class="kpi-value" id="kpi-demand">--</div>
+        <div class="kpi-label">Demanda Pico (MW)</div>
+      </div>
+      <div class="kpi-card hydro">
+        <div class="kpi-icon">🌊</div>
+        <div class="kpi-value" id="kpi-hydro">--</div>
+        <div class="kpi-label">Generación Hidro Prom</div>
+      </div>
+      <div class="kpi-card thermal">
+        <div class="kpi-icon">💰</div>
+        <div class="kpi-value" id="kpi-cost">{{ total_cost }}</div>
+        <div class="kpi-label">Costo Total Día</div>
+      </div>
+      <div class="kpi-card success">
+        <div class="kpi-icon">📈</div>
+        <div class="kpi-value" id="kpi-deficit">--</div>
+        <div class="kpi-label">Déficit Total (MW)</div>
+      </div>
+    </div>
+
+    <!-- Charts Section -->
+    <div class="chart-row">
+      <div class="card">
+        <h2>
+          <span class="icon electric">📈</span>
+          Curva de Demanda vs Generación (24h)
+        </h2>
+        <div class="chart-container">
+          <canvas id="demandChart"></canvas>
+        </div>
+      </div>
+      <div class="card">
+        <h2>
+          <span class="icon thermal">🥧</span>
+          Despacho Térmico (Hora {{ "%02d"|format(hour) }}:00)
+        </h2>
+        <div class="chart-container" id="dispatch-container">
+          <canvas id="dispatchChart"></canvas>
+        </div>
+      </div>
+    </div>
+
+    <!-- Data Table -->
+    <div class="card" style="margin-top: 24px;">
+      <h2>
+        <span class="icon hydro">📋</span>
+        Detalle por Hora
+      </h2>
+
+      <div class="table-container">
+        <table>
+          <thead>
+            <tr>
+              <th>Hora</th>
+              <th>Demanda Total (MW)</th>
+              <th>Generación Hidro (MW)</th>
+              <th>Déficit (MW)</th>
+              <th>Costo ($/hora)</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for r in rows %}
+            <tr class="{{ 'highlight-row' if r.hour == hour else '' }}">
+              <td><strong>{{ "%02d"|format(r.hour) }}:00</strong></td>
+              <td>{{ "%.1f"|format(r.dem) }}</td>
+              <td class="positive">{{ "%.1f"|format(r.hid) }}</td>
+              <td class="{{ 'negative' if r.def > 0 else 'positive' }}">{{ "%.1f"|format(r.def) }}</td>
+              <td class="{{ 'warning' if r.cost != '$0.00' else '' }}">{{ r.cost }}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+
+      <div class="hr"></div>
+
+      <div class="kpi">
+        <div class="pill"><b>💰 Costo total del día:</b> {{ total_cost }}</div>
+        <div class="pill"><b>🔢 Paso DP:</b> {{ step }} MW</div>
+        <div class="pill"><b>🕐 Hora explicada:</b> {{ "%02d"|format(hour) }}:00</div>
+      </div>
+    </div>
+
+    {% if explanation %}
+    <!-- DP Explanation Section -->
+    <div class="divider">
+      <span>Explicación del Algoritmo DP</span>
+    </div>
+
+    <div class="card">
+      <h2>
+        <span class="icon electric">🧠</span>
+        Programación Dinámica - Hora {{ "%02d"|format(explanation.hour) }}:00
+      </h2>
+
+      <div class="alert info">
+        <span>📚</span>
+        <div>
+          <strong>¿Qué hace el algoritmo?</strong><br>
+          Encuentra la combinación óptima de centrales térmicas para cubrir el déficit al mínimo costo, considerando
+          costos de combustible, arranque y penalización por transmisión.
+        </div>
+      </div>
+
+      <!-- Step 1: System State -->
+      <details open>
+        <summary>📊 Paso 1: Estado del Sistema</summary>
+        <div class="table-container" style="margin-top: 16px;">
+          <table>
+            <thead>
+              <tr>
+                <th>Zona</th>
+                <th>Demanda (MW)</th>
+                <th>Generación Hidro (MW)</th>
+                <th>Déficit (MW)</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for z in zones %}
+              <tr>
+                <td>
+                  {% if z == 'Costa' %}🏖️{% elif z == 'Sierra' %}🏔️{% else %}🌴{% endif %}
+                  {{ z }}
+                </td>
+                <td>{{ "%.1f"|format(explanation.demand_by_zone[z]) }}</td>
+                <td class="positive">{{ "%.1f"|format(explanation.hydro_by_zone[z]) }}</td>
+                <td class="{{ 'negative' if explanation.deficit_by_zone[z] > 0 else 'positive' }}">
+                  {{ "%.1f"|format(explanation.deficit_by_zone[z]) }}
+                </td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        <div class="kpi" style="margin-top: 16px;">
+          <div class="pill"><b>⚠️ Déficit total:</b> {{ "%.1f"|format(explanation.deficit_total) }} MW</div>
+          <div class="pill"><b>🔢 Déficit discretizado:</b> {{ explanation.need }} MW</div>
+        </div>
+      </details>
+
+      <!-- Step 2: Effective Costs -->
+      <details open style="margin-top: 16px;">
+        <summary>💰 Paso 2: Costos Efectivos por Central</summary>
+        <small style="display: block; padding: 16px 20px 0;">
+          El costo efectivo incluye: <strong>costo de combustible + penalización por transmisión</strong> ponderada
+          según el déficit de cada zona.
+        </small>
+        <div class="table-container" style="margin-top: 16px;">
+          <table>
+            <thead>
+              <tr>
+                <th>Central Térmica</th>
+                <th>Costo Efectivo ($/MWh)</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for k, v in explanation.effective_costs.items() %}
+              <tr>
+                <td>🔥 {{ k }}</td>
+                <td>${{ "%.2f"|format(v) }}</td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </details>
+
+      <!-- Step 3: Optimal Decision -->
+      <details open style="margin-top: 16px;">
+        <summary>✅ Paso 3: Decisión Óptima (Despacho)</summary>
+        {% if explanation.dispatch %}
+        <div class="table-container" style="margin-top: 16px;">
+          <table>
+            <thead>
+              <tr>
+                <th>Central</th>
+                <th>Potencia Despachada (MW)</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for k, v in explanation.dispatch.items() %}
+              <tr>
+                <td>🔥 {{ k }}</td>
+                <td class="warning"><strong>{{ "%.0f"|format(v) }} MW</strong></td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        <div class="kpi" style="margin-top: 16px;">
+          <div class="pill" style="background: rgba(16, 185, 129, 0.15); border-color: rgba(16, 185, 129, 0.3);">
+            <b>💵 Costo óptimo (1 hora):</b> {{ explanation.cost }}
+          </div>
+        </div>
+        {% else %}
+        <div class="alert success" style="margin: 16px 20px;">
+          <span>✅</span>
+          <div>
+            <strong>¡No se requiere despacho térmico!</strong><br>
+            La generación hidroeléctrica cubre completamente la demanda en esta hora.
+          </div>
+        </div>
+        {% endif %}
+      </details>
+
+      <!-- Step 4: DP Tables -->
+      <details style="margin-top: 16px;">
+        <summary>🧮 Paso 4: Tablas DP por Etapa (Avanzado)</summary>
+        <small style="display: block; padding: 16px 20px;">
+          <strong>dp[w] = costo mínimo para cubrir exactamente w MW de déficit</strong><br>
+          Cada etapa agrega una central térmica con sus opciones de despacho.
+        </small>
+        {% for t in explanation.dp_tables %}
+        <div style="padding: 0 20px 20px;">
+          <div class="badge thermal" style="margin-bottom: 8px;">{{ t.title }}</div>
+          <pre>{{ t.table }}</pre>
+        </div>
+        {% endfor %}
+      </details>
+    </div>
+    {% endif %}
+
+    <!-- Footer -->
+    <footer class="footer">
+      <p>🎓 Proyecto de Investigación de Operaciones | Programación Dinámica</p>
+    </footer>
+  </div>
+
+  <script>
+    // Data from Flask
+    const rowsData = {{ rows | tojson }};
+    const hours = rowsData.map(r => r.hour.toString().padStart(2, '0') + ':00');
+    const demands = rowsData.map(r => r.dem);
+    const hydros = rowsData.map(r => r.hid);
+    const deficits = rowsData.map(r => r.def);
+
+    // Calculate KPIs
+    const maxDemand = Math.max(...demands);
+    const avgHydro = Math.round(hydros.reduce((a, b) => a + b, 0) / hydros.length);
+    const totalDeficit = deficits.reduce((a, b) => a + b, 0);
+
+    // Update KPI values
+    document.getElementById('kpi-demand').textContent = Math.round(maxDemand);
+    document.getElementById('kpi-hydro').textContent = avgHydro;
+    document.getElementById('kpi-deficit').textContent = Math.round(totalDeficit);
+
+    // Chart colors
+    const colors = {
+      electric: '#3b82f6',
+      hydro: '#06b6d4',
+      thermal: '#f59e0b',
+      success: '#10b981',
+      danger: '#ef4444',
+      purple: '#8b5cf6'
+    };
+
+    // Line Chart - Demand vs Hydro vs Deficit
+    const demandCtx = document.getElementById('demandChart').getContext('2d');
+    new Chart(demandCtx, {
+      type: 'line',
+      data: {
+        labels: hours,
+        datasets: [
+          {
+            label: 'Demanda Total',
+            data: demands,
+            borderColor: colors.electric,
+            backgroundColor: 'rgba(59, 130, 246, 0.1)',
+            fill: true,
+            tension: 0.4,
+            borderWidth: 3,
+            pointRadius: 4,
+            pointHoverRadius: 6
+          },
+          {
+            label: 'Generación Hidro',
+            data: hydros,
+            borderColor: colors.hydro,
+            backgroundColor: 'rgba(6, 182, 212, 0.1)',
+            fill: true,
+            tension: 0.4,
+            borderWidth: 3,
+            pointRadius: 4,
+            pointHoverRadius: 6
+          },
+          {
+            label: 'Déficit',
+            data: deficits,
+            borderColor: colors.danger,
+            backgroundColor: 'rgba(239, 68, 68, 0.1)',
+            fill: true,
+            tension: 0.4,
+            borderWidth: 2,
+            pointRadius: 3,
+            pointHoverRadius: 5,
+            borderDash: [5, 5]
+          }
+        ]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        interaction: {
+          intersect: false,
+          mode: 'index'
+        },
+        plugins: {
+          legend: {
+            position: 'top',
+            labels: {
+              color: '#94a3b8',
+              usePointStyle: true,
+              padding: 20,
+              font: { size: 12 }
+            }
+          },
+          tooltip: {
+            backgroundColor: '#1e2a3a',
+            titleColor: '#f0f4f8',
+            bodyColor: '#94a3b8',
+            borderColor: 'rgba(148, 163, 184, 0.2)',
+            borderWidth: 1,
+            padding: 12,
+            cornerRadius: 8,
+            callbacks: {
+              label: function (context) {
+                return context.dataset.label + ': ' + context.raw.toFixed(1) + ' MW';
+              }
+            }
+          }
+        },
+        scales: {
+          x: {
+            grid: {
+              color: 'rgba(148, 163, 184, 0.1)',
+              drawBorder: false
+            },
+            ticks: {
+              color: '#64748b',
+              font: { size: 11 }
+            }
+          },
+          y: {
+            grid: {
+              color: 'rgba(148, 163, 184, 0.1)',
+              drawBorder: false
+            },
+            ticks: {
+              color: '#64748b',
+              font: { size: 11 },
+              callback: function (value) {
+                return value + ' MW';
+              }
+            }
+          }
+        },
+        animation: {
+          duration: 1500,
+          easing: 'easeInOutQuart'
+        }
+      }
+    });
+
+    // Doughnut Chart - Thermal Dispatch
+    {% if explanation and explanation.dispatch and explanation.dispatch | length > 0 %}
+    const dispatchData = {{ explanation.dispatch | tojson }};
+    const dispatchLabels = Object.keys(dispatchData);
+    const dispatchValues = Object.values(dispatchData);
+
+    if (dispatchValues.length > 0 && dispatchValues.some(v => v > 0)) {
+      const dispatchCtx = document.getElementById('dispatchChart').getContext('2d');
+      new Chart(dispatchCtx, {
+        type: 'doughnut',
+        data: {
+          labels: dispatchLabels,
+          datasets: [{
+            data: dispatchValues,
+            backgroundColor: [
+              colors.thermal,
+              colors.danger,
+              colors.purple,
+              colors.electric
+            ],
+            borderColor: '#1e2a3a',
+            borderWidth: 3,
+            hoverOffset: 10
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          cutout: '60%',
+          plugins: {
+            legend: {
+              position: 'bottom',
+              labels: {
+                color: '#94a3b8',
+                usePointStyle: true,
+                padding: 15,
+                font: { size: 11 }
+              }
+            },
+            tooltip: {
+              backgroundColor: '#1e2a3a',
+              titleColor: '#f0f4f8',
+              bodyColor: '#94a3b8',
+              borderColor: 'rgba(148, 163, 184, 0.2)',
+              borderWidth: 1,
+              padding: 12,
+              cornerRadius: 8,
+              callbacks: {
+                label: function (context) {
+                  const total = context.dataset.data.reduce((a, b) => a + b, 0);
+                  const percentage = ((context.raw / total) * 100).toFixed(1);
+                  return context.label + ': ' + context.raw + ' MW (' + percentage + '%)';
+                }
+              }
+            }
+          },
+          animation: {
+            animateRotate: true,
+            animateScale: true,
+            duration: 1200,
+            easing: 'easeInOutQuart'
+          }
+        }
+      });
+    } else {
+      showNoDispatchMessage();
+    }
+    {% else %}
+    showNoDispatchMessage();
+    {% endif %}
+
+    function showNoDispatchMessage() {
+      const container = document.getElementById('dispatch-container');
+      container.innerHTML = `
+        <div style="display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100%; color: #10b981;">
+          <div style="font-size: 48px; margin-bottom: 16px;">✅</div>
+          <div style="font-size: 16px; font-weight: 600;">Sin despacho térmico</div>
+          <div style="font-size: 12px; color: #64748b; margin-top: 8px;">La hidro cubre toda la demanda</div>
+        </div>
+      `;
+    }
+  </script>
+
+  <style>
+    .highlight-row {
+      background: rgba(59, 130, 246, 0.1) !important;
+    }
+
+    .highlight-row td {
+      border-left: 3px solid #3b82f6;
+    }
+  </style>
+</body>
+
+</html>

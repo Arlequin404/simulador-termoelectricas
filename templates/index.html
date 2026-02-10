@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Simulador Ecuador - Centrales Eléctricas con Programación Dinámica</title>
+  <meta name="description" content="Simulador de despacho óptimo de centrales eléctricas en Ecuador usando Programación Dinámica">
+  <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+</head>
+<body>
+  <div class="container">
+    <!-- Header -->
+    <header class="header">
+      <div class="header-content">
+        <h1>⚡ Simulador Ecuador: Centrales Eléctricas</h1>
+        <div class="sub">
+          <span class="badge electric">Programación Dinámica</span>
+          <span class="badge hydro">Hidroeléctricas</span>
+          <span class="badge thermal">Térmicas</span>
+        </div>
+      </div>
+      <span class="badge">v2.0 | Flask + Chart.js</span>
+    </header>
+
+    <!-- KPI Summary -->
+    <div class="kpi-grid">
+      <div class="kpi-card electric">
+        <div class="kpi-icon">🌊</div>
+        <div class="kpi-value">4</div>
+        <div class="kpi-label">Hidroeléctricas</div>
+      </div>
+      <div class="kpi-card thermal">
+        <div class="kpi-icon">🔥</div>
+        <div class="kpi-value">4</div>
+        <div class="kpi-label">Térmicas</div>
+      </div>
+      <div class="kpi-card hydro">
+        <div class="kpi-icon">🗺️</div>
+        <div class="kpi-value">3</div>
+        <div class="kpi-label">Zonas</div>
+      </div>
+      <div class="kpi-card success">
+        <div class="kpi-icon">⏱️</div>
+        <div class="kpi-value">24h</div>
+        <div class="kpi-label">Simulación</div>
+      </div>
+    </div>
+
+    <!-- Main Grid -->
+    <div class="grid">
+      <!-- Configuration Card -->
+      <div class="card">
+        <h2>
+          <span class="icon electric">⚙️</span>
+          Configurar Contingencia
+        </h2>
+        
+        <form method="post" action="/simulate" id="simulationForm">
+          <label>Hidroeléctricas fuera de servicio</label>
+          <div class="checklist">
+            {% for hp in hydro %}
+            <label class="checkitem">
+              <input type="checkbox" name="outages" value="{{ hp.name }}">
+              <span>
+                {{ hp.name }}
+                <small>({{ hp.zone }})</small>
+              </span>
+            </label>
+            {% endfor %}
+          </div>
+          <small>Selecciona las plantas que estarán fuera de servicio durante la contingencia</small>
+
+          <div class="row">
+            <div>
+              <label>Hora de inicio (0-23)</label>
+              <input type="number" name="start" min="0" max="23" value="{{ defaults.start }}" placeholder="10">
+            </div>
+            <div>
+              <label>Duración (horas)</label>
+              <input type="number" name="dur" min="1" max="24" value="{{ defaults.dur }}" placeholder="8">
+            </div>
+          </div>
+
+          <div class="row">
+            <div>
+              <label>Paso DP (MW)</label>
+              <input type="number" name="step" min="5" max="50" step="5" value="{{ defaults.step }}" placeholder="10">
+            </div>
+            <div>
+              <label>Hora para explicar DP</label>
+              <input type="number" name="hour" min="0" max="23" value="{{ defaults.hour }}" placeholder="12">
+            </div>
+          </div>
+
+          <label class="checkbox-toggle">
+            <input type="checkbox" name="show_dp" checked>
+            <span>Mostrar explicación detallada del algoritmo DP</span>
+          </label>
+
+          <div class="actions">
+            <button type="submit">
+              ▶️ Simular 24 horas
+            </button>
+          </div>
+        </form>
+      </div>
+
+      <!-- Info Card -->
+      <div class="card">
+        <h2>
+          <span class="icon hydro">📊</span>
+          Modelo del Sistema
+        </h2>
+
+        <div class="alert info">
+          <span>💡</span>
+          <div>
+            <strong>Problema de Optimización</strong><br>
+            Minimizar el costo total de despacho térmico cuando las hidroeléctricas no cubren la demanda.
+          </div>
+        </div>
+
+        <div class="hr"></div>
+
+        <h3 style="font-size: 0.9rem; color: var(--text-secondary); margin-bottom: 12px;">Zonas del Sistema</h3>
+        <div class="kpi" style="margin-bottom: 16px;">
+          <span class="badge">🏖️ Costa</span>
+          <span class="badge">🏔️ Sierra</span>
+          <span class="badge">🌴 Oriente</span>
+        </div>
+
+        <h3 style="font-size: 0.9rem; color: var(--text-secondary); margin-bottom: 12px;">Centrales Hidroeléctricas</h3>
+        <div class="table-container" style="margin-bottom: 16px;">
+          <table>
+            <thead>
+              <tr>
+                <th>Central</th>
+                <th>Zona</th>
+                <th>Capacidad</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for hp in hydro %}
+              <tr>
+                <td>🌊 {{ hp.name }}</td>
+                <td>{{ hp.zone }}</td>
+                <td>{{ hp.profile_mw[12] }} MW</td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+
+        <h3 style="font-size: 0.9rem; color: var(--text-secondary); margin-bottom: 12px;">Algoritmo DP: Tipo Mochila</h3>
+        <pre style="margin: 0;">dp[w] = costo mínimo para cubrir w MW
+Etapas: cada central térmica
+Estados: potencia acumulada (0, step, 2*step, ...)</pre>
+      </div>
+    </div>
+
+    <!-- Footer -->
+    <footer class="footer">
+      <p>🎓 Proyecto de Investigación de Operaciones | Programación Dinámica aplicada al Sistema Eléctrico de Ecuador</p>
+    </footer>
+  </div>
+</body>
+</html>
